@@ -1,0 +1,24 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: tigerclub-services
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - gateway:8080
+          - auth:8081
+          - user:8082
+          - item:8083
+          - audit:8084
+          - relation:8085
+          - feed:8086
+          - comment:8087
+          - counter:8088
+          - rank:8089
+          - search:8090
+          - chat:8091
+          - order:8092
+          - notify:8093
+          - id:8094

@@ -1,0 +1,13 @@
+.git
+.gitignore
+docs/prd
+tmp
+*.log
+service
+mysql-data
+redis-data
+node_modules
+dist
+build/*
+!build/
+!build/tigerclub-service

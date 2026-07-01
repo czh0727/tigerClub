@@ -1,0 +1,4 @@
+build/
+service
+*.log
+.DS_Store

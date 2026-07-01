@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package tigerclub.v1;
+
+option go_package = "github.com/tigerclub/tigerclub/api/gen/tigerclub/v1;tigerclubv1";
+
+message Empty {}
+
+message Item {
+  int64 id = 1;
+  int64 seller_id = 2;
+  int64 category_id = 3;
+  string title = 4;
+  string description = 5;
+  string price = 6;
+  int32 status = 7;
+  string city_code = 8;
+}
+
+message CreateItemRequest {
+  int64 seller_id = 1;
+  int64 category_id = 2;
+  string title = 3;
+  string description = 4;
+  string price = 5;
+  string city_code = 6;
+}
+
+message CreateItemReply {
+  Item item = 1;
+}
+
+message GetItemRequest {
+  int64 id = 1;
+}
+
+message GetItemReply {
+  Item item = 1;
+}
+
+message BatchGetItemsRequest {
+  repeated int64 ids = 1;
+}
+
+message BatchGetItemsReply {
+  repeated Item items = 1;
+}
+
+message UpdateItemStatusRequest {
+  int64 id = 1;
+  int32 from_status = 2;
+  int32 to_status = 3;
+}
+
+message UpdateItemStatusReply {
+  bool ok = 1;
+}
+
+service ItemService {
+  rpc CreateItem(CreateItemRequest) returns (CreateItemReply);
+  rpc GetItem(GetItemRequest) returns (GetItemReply);
+  rpc BatchGetItems(BatchGetItemsRequest) returns (BatchGetItemsReply);
+  rpc UpdateItemStatus(UpdateItemStatusRequest) returns (UpdateItemStatusReply);
+}
+
+message CreateOrderRequest {
+  int64 buyer_id = 1;
+  int64 item_id = 2;
+  string request_id = 3;
+}
+
+message CreateOrderReply {
+  int64 order_id = 1;
+  string order_no = 2;
+  int32 status = 3;
+}
+
+message GetOrderRequest {
+  int64 order_id = 1;
+}
+
+message GetOrderReply {
+  int64 order_id = 1;
+  int64 buyer_id = 2;
+  int64 seller_id = 3;
+  int64 item_id = 4;
+  string amount = 5;
+  int32 status = 6;
+}
+
+message CancelOrderRequest {
+  int64 order_id = 1;
+  int64 user_id = 2;
+}
+
+message CancelOrderReply {
+  bool ok = 1;
+}
+
+service OrderService {
+  rpc CreateOrder(CreateOrderRequest) returns (CreateOrderReply);
+  rpc GetOrder(GetOrderRequest) returns (GetOrderReply);
+  rpc CancelOrder(CancelOrderRequest) returns (CancelOrderReply);
+}
+
+message IncrCounterRequest {
+  string target_type = 1;
+  int64 target_id = 2;
+  string counter_type = 3;
+  int64 delta = 4;
+}
+
+message IncrCounterReply {
+  int64 value = 1;
+}
+
+message GetItemCountersRequest {
+  int64 item_id = 1;
+}
+
+message GetItemCountersReply {
+  int64 view_count = 1;
+  int64 like_count = 2;
+  int64 favorite_count = 3;
+  int64 comment_count = 4;
+  int64 deal_count = 5;
+}
+
+message BatchGetItemCountersRequest {
+  repeated int64 item_ids = 1;
+}
+
+message BatchGetItemCountersReply {
+  map<int64, GetItemCountersReply> counters = 1;
+}
+
+service CounterService {
+  rpc IncrCounter(IncrCounterRequest) returns (IncrCounterReply);
+  rpc GetItemCounters(GetItemCountersRequest) returns (GetItemCountersReply);
+  rpc BatchGetItemCounters(BatchGetItemCountersRequest) returns (BatchGetItemCountersReply);
+}

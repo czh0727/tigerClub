@@ -1,0 +1,355 @@
+name: tigerclub
+
+x-service-common: &service-common
+  image: tigerclub-service:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+  env_file:
+    - configs/app.env.example
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+    elasticsearch:
+      condition: service_healthy
+  networks:
+    - tigerclub
+  restart: unless-stopped
+
+services:
+  mysql:
+    image: mysql:8
+    container_name: tigerclub-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: tigerclub
+      MYSQL_USER: tiger
+      MYSQL_PASSWORD: tiger
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deployments/docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks:
+      - tigerclub
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: tigerclub-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    networks:
+      - tigerclub
+
+  kafka:
+    image: confluentinc/cp-kafka:7.2.1
+    container_name: tigerclub-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka-data:/bitnami/kafka
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - tigerclub
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.2.1
+    container_name: tigerclub-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    healthcheck:
+      test: ["CMD-SHELL", "echo srvr | nc 127.0.0.1 2181 | grep Zookeeper"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks:
+      - tigerclub
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.2.1
+    container_name: tigerclub-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        topics=(item-events comment-events relation-events counter-events order-events chat-events audit-events)
+        for topic in "$${topics[@]}"; do
+          kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
+        done
+    networks:
+      - tigerclub
+
+  elasticsearch:
+    image: elasticsearch:8.10.4
+    container_name: tigerclub-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "9201:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200 >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - tigerclub
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: tigerclub-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: tigerclub
+      MINIO_ROOT_PASSWORD: tigerclub123
+    ports:
+      - "9002:9000"
+      - "9003:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks:
+      - tigerclub
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    container_name: tigerclub-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    networks:
+      - tigerclub
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: tigerclub-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deployments/docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - gateway
+      - auth
+      - item
+      - order
+    networks:
+      - tigerclub
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: tigerclub-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deployments/docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deployments/docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - tigerclub
+
+  gateway:
+    <<: *service-common
+    container_name: tigerclub-gateway
+    environment:
+      SERVICE_NAME: gateway
+      HTTP_PORT: 8080
+    ports:
+      - "8080:8080"
+
+  auth:
+    <<: *service-common
+    container_name: tigerclub-auth
+    environment:
+      SERVICE_NAME: auth
+      HTTP_PORT: 8081
+    ports:
+      - "8081:8081"
+
+  user:
+    <<: *service-common
+    container_name: tigerclub-user
+    environment:
+      SERVICE_NAME: user
+      HTTP_PORT: 8082
+    ports:
+      - "8082:8082"
+
+  item:
+    <<: *service-common
+    container_name: tigerclub-item
+    environment:
+      SERVICE_NAME: item
+      HTTP_PORT: 8083
+    ports:
+      - "8083:8083"
+
+  audit:
+    <<: *service-common
+    container_name: tigerclub-audit
+    environment:
+      SERVICE_NAME: audit
+      HTTP_PORT: 8084
+    ports:
+      - "8084:8084"
+
+  relation:
+    <<: *service-common
+    container_name: tigerclub-relation
+    environment:
+      SERVICE_NAME: relation
+      HTTP_PORT: 8085
+    ports:
+      - "8085:8085"
+
+  feed:
+    <<: *service-common
+    container_name: tigerclub-feed
+    environment:
+      SERVICE_NAME: feed
+      HTTP_PORT: 8086
+    ports:
+      - "8086:8086"
+
+  comment:
+    <<: *service-common
+    container_name: tigerclub-comment
+    environment:
+      SERVICE_NAME: comment
+      HTTP_PORT: 8087
+    ports:
+      - "8087:8087"
+
+  counter:
+    <<: *service-common
+    container_name: tigerclub-counter
+    environment:
+      SERVICE_NAME: counter
+      HTTP_PORT: 8088
+    ports:
+      - "8088:8088"
+
+  rank:
+    <<: *service-common
+    container_name: tigerclub-rank
+    environment:
+      SERVICE_NAME: rank
+      HTTP_PORT: 8089
+    ports:
+      - "8089:8089"
+
+  search:
+    <<: *service-common
+    container_name: tigerclub-search
+    environment:
+      SERVICE_NAME: search
+      HTTP_PORT: 8090
+    ports:
+      - "8090:8090"
+
+  chat:
+    <<: *service-common
+    container_name: tigerclub-chat
+    environment:
+      SERVICE_NAME: chat
+      HTTP_PORT: 8091
+    ports:
+      - "8091:8091"
+
+  order:
+    <<: *service-common
+    container_name: tigerclub-order
+    environment:
+      SERVICE_NAME: order
+      HTTP_PORT: 8092
+    ports:
+      - "8092:8092"
+
+  notify:
+    <<: *service-common
+    container_name: tigerclub-notify
+    environment:
+      SERVICE_NAME: notify
+      HTTP_PORT: 8093
+    ports:
+      - "8093:8093"
+
+  id:
+    <<: *service-common
+    container_name: tigerclub-id
+    environment:
+      SERVICE_NAME: id
+      HTTP_PORT: 8094
+    ports:
+      - "8094:8094"
+
+networks:
+  tigerclub:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  redis-data:
+  kafka-data:
+  es-data:
+  minio-data:
+  prometheus-data:
+  grafana-data:
