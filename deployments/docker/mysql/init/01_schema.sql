@@ -32,15 +32,56 @@ CREATE TABLE IF NOT EXISTS user_auth (
 
 CREATE TABLE IF NOT EXISTS user_token (
   id BIGINT PRIMARY KEY,
+  session_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL,
-  refresh_token_hash VARCHAR(255) NOT NULL,
+  access_token_hash CHAR(64) NOT NULL,
+  access_expired_at DATETIME(6) NOT NULL,
+  refresh_token_hash CHAR(64) NOT NULL,
   device_id VARCHAR(128),
   device_name VARCHAR(128),
-  expired_at DATETIME NOT NULL,
-  revoked_at DATETIME,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_user_id(user_id)
+  expired_at DATETIME(6) NOT NULL,
+  version BIGINT NOT NULL DEFAULT 0,
+  last_seen_at DATETIME(6),
+  revoked_at DATETIME(6),
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_session_id(session_id),
+  UNIQUE KEY uk_access_token_hash(access_token_hash),
+  UNIQUE KEY uk_refresh_token_hash(refresh_token_hash),
+  KEY idx_user_session(user_id, revoked_at, expired_at)
 );
+
+CREATE TABLE IF NOT EXISTS user_registration (
+  id BIGINT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  auth_id BIGINT NOT NULL,
+  nickname VARCHAR(64) NOT NULL,
+  status TINYINT NOT NULL DEFAULT 0,
+  retry_count INT NOT NULL DEFAULT 0,
+  next_retry_at DATETIME(6),
+  last_error_code VARCHAR(64),
+  expired_at DATETIME(6) NOT NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_registration_user(user_id),
+  UNIQUE KEY uk_registration_auth(auth_id),
+  KEY idx_registration_retry(status, next_retry_at)
+);
+
+CREATE TABLE IF NOT EXISTS id_sequence (
+  biz_tag VARCHAR(64) PRIMARY KEY,
+  next_id BIGINT NOT NULL,
+  version BIGINT NOT NULL DEFAULT 0,
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)
+);
+
+INSERT INTO id_sequence(biz_tag, next_id, version)
+VALUES
+  ('user', 1000000, 0),
+  ('user_auth', 1000000, 0),
+  ('user_registration', 1000000, 0),
+  ('user_session', 1000000, 0)
+ON DUPLICATE KEY UPDATE biz_tag = VALUES(biz_tag);
 
 CREATE TABLE IF NOT EXISTS item (
   id BIGINT PRIMARY KEY,

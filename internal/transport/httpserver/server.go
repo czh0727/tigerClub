@@ -11,6 +11,7 @@ import (
 
 	"github.com/tigerclub/tigerclub/internal/config"
 	"github.com/tigerclub/tigerclub/internal/infra"
+	"github.com/tigerclub/tigerclub/internal/observability"
 )
 
 type serviceModule struct {
@@ -21,7 +22,13 @@ type serviceModule struct {
 	KafkaTopics []string `json:"kafka_topics"`
 }
 
-func New(cfg config.Config, deps *infra.Dependencies, logger *zap.Logger) *http.Server {
+func New(
+	cfg config.Config,
+	deps *infra.Dependencies,
+	logger *zap.Logger,
+	businessHandler http.Handler,
+	metrics *observability.Metrics,
+) *http.Server {
 	mux := http.NewServeMux()
 	module := moduleFor(cfg.ServiceName)
 
@@ -40,18 +47,16 @@ func New(cfg config.Config, deps *infra.Dependencies, logger *zap.Logger) *http.
 
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		uptime := int64(time.Since(deps.StartedAt).Seconds())
-		_, _ = w.Write([]byte("# HELP tigerclub_service_up Service process liveness.\n"))
-		_, _ = w.Write([]byte("# TYPE tigerclub_service_up gauge\n"))
-		_, _ = w.Write([]byte("tigerclub_service_up{service=\"" + cfg.ServiceName + "\"} 1\n"))
-		_, _ = w.Write([]byte("# HELP tigerclub_service_uptime_seconds Service uptime in seconds.\n"))
-		_, _ = w.Write([]byte("# TYPE tigerclub_service_uptime_seconds counter\n"))
-		_, _ = w.Write([]byte("tigerclub_service_uptime_seconds{service=\"" + cfg.ServiceName + "\"} " + formatInt(uptime) + "\n"))
+		metrics.WritePrometheus(w, deps.StartedAt)
 	})
 
 	mux.HandleFunc("/api/system/services", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, allModules())
 	})
+
+	if businessHandler != nil {
+		mux.Handle("/api/", businessHandler)
+	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -63,21 +68,57 @@ func New(cfg config.Config, deps *infra.Dependencies, logger *zap.Logger) *http.
 
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           requestLog(logger, mux),
+		Handler:           requestLog(cfg.ServiceName, logger, metrics, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 }
 
-func requestLog(logger *zap.Logger, next http.Handler) http.Handler {
+func requestLog(
+	service string,
+	logger *zap.Logger,
+	metrics *observability.Metrics,
+	next http.Handler,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
+		recorder := &responseRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(recorder, r)
+		metrics.ObserveOperation(
+			"http",
+			normalizedRoute(r.URL.Path),
+			formatInt(int64(recorder.status)),
+			time.Since(start),
+		)
 		logger.Info("http request",
+			zap.String("service", service),
 			zap.String("method", r.Method),
 			zap.String("path", r.URL.Path),
+			zap.Int("status", recorder.status),
+			zap.String("trace_id", r.Header.Get("X-Trace-ID")),
 			zap.Duration("cost", time.Since(start)),
 		)
 	})
+}
+
+func normalizedRoute(path string) string {
+	switch path {
+	case "/healthz", "/readyz", "/metrics", "/api/system/services",
+		"/api/auth/register", "/api/auth/login", "/api/auth/refresh",
+		"/api/auth/logout", "/api/auth/session", "/":
+		return path
+	default:
+		return "other"
+	}
+}
+
+type responseRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *responseRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

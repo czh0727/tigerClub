@@ -2,6 +2,7 @@
 set -euo pipefail
 
 docker compose up -d mysql redis zookeeper kafka kafka-init elasticsearch minio
+bash scripts/执行数据库迁移.sh
 
 echo "TigerClub 基础设施已启动。"
 echo "- MySQL: localhost:3306"

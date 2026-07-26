@@ -4,7 +4,145 @@ package tigerclub.v1;
 
 option go_package = "github.com/tigerclub/tigerclub/api/gen/tigerclub/v1;tigerclubv1";
 
+import "google/protobuf/timestamp.proto";
+
 message Empty {}
+
+enum AccountType {
+  ACCOUNT_TYPE_UNSPECIFIED = 0;
+  ACCOUNT_TYPE_PHONE = 1;
+  ACCOUNT_TYPE_EMAIL = 2;
+}
+
+message AuthTokens {
+  int64 user_id = 1;
+  int64 session_id = 2;
+  string access_token = 3;
+  string refresh_token = 4;
+  google.protobuf.Timestamp access_expires_at = 5;
+  google.protobuf.Timestamp refresh_expires_at = 6;
+}
+
+message RegisterRequest {
+  AccountType account_type = 1;
+  string account = 2;
+  string password = 3;
+  string nickname = 4;
+  string device_id = 5;
+  string device_name = 6;
+}
+
+message RegisterReply {
+  AuthTokens tokens = 1;
+}
+
+message LoginRequest {
+  AccountType account_type = 1;
+  string account = 2;
+  string password = 3;
+  string device_id = 4;
+  string device_name = 5;
+}
+
+message LoginReply {
+  AuthTokens tokens = 1;
+}
+
+message RefreshRequest {
+  string refresh_token = 1;
+}
+
+message RefreshReply {
+  AuthTokens tokens = 1;
+}
+
+message LogoutRequest {
+  string access_token = 1;
+}
+
+message LogoutReply {
+  bool revoked = 1;
+}
+
+message ValidateAccessTokenRequest {
+  string access_token = 1;
+}
+
+message ValidateAccessTokenReply {
+  int64 user_id = 1;
+  int64 session_id = 2;
+  google.protobuf.Timestamp access_expires_at = 3;
+}
+
+message GetSessionRequest {
+  string access_token = 1;
+}
+
+message GetSessionReply {
+  int64 user_id = 1;
+  int64 session_id = 2;
+  string device_id = 3;
+  string device_name = 4;
+  google.protobuf.Timestamp access_expires_at = 5;
+  google.protobuf.Timestamp refresh_expires_at = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+service AuthService {
+  rpc Register(RegisterRequest) returns (RegisterReply);
+  rpc Login(LoginRequest) returns (LoginReply);
+  rpc Refresh(RefreshRequest) returns (RefreshReply);
+  rpc Logout(LogoutRequest) returns (LogoutReply);
+  rpc ValidateAccessToken(ValidateAccessTokenRequest) returns (ValidateAccessTokenReply);
+  rpc GetSession(GetSessionRequest) returns (GetSessionReply);
+}
+
+message InitializeProfileRequest {
+  int64 user_id = 1;
+  string nickname = 2;
+}
+
+message InitializeProfileReply {
+  int64 user_id = 1;
+}
+
+message ActivateProfileRequest {
+  int64 user_id = 1;
+}
+
+message ActivateProfileReply {
+  bool active = 1;
+}
+
+message DeletePendingProfileRequest {
+  int64 user_id = 1;
+}
+
+message DeletePendingProfileReply {
+  bool deleted = 1;
+}
+
+message GetUserSummaryRequest {
+  int64 user_id = 1;
+}
+
+message UserSummary {
+  int64 user_id = 1;
+  string nickname = 2;
+  string avatar_url = 3;
+  int32 credit_score = 4;
+}
+
+message GetUserSummaryReply {
+  UserSummary user = 1;
+}
+
+service UserService {
+  rpc InitializeProfile(InitializeProfileRequest) returns (InitializeProfileReply);
+  rpc ActivateProfile(ActivateProfileRequest) returns (ActivateProfileReply);
+  rpc DeletePendingProfile(DeletePendingProfileRequest) returns (DeletePendingProfileReply);
+  rpc GetUserSummary(GetUserSummaryRequest) returns (GetUserSummaryReply);
+}
 
 message Item {
   int64 id = 1;
